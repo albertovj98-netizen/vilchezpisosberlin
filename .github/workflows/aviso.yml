@@ -1,0 +1,47 @@
+name: Aviso pisos inberlinwohnen
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # cada 10 minutos (GitHub puede retrasarlo)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'Escribe 1 para enviar solo un aviso de prueba'
+        default: '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aviso
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Recuperar lista de pisos ya avisados
+        uses: actions/cache/restore@v4
+        with:
+          path: seen.json
+          key: seen-${{ github.run_id }}
+          restore-keys: |
+            seen-
+
+      - name: Comprobar anuncios
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DISTRICT: ${{ vars.DISTRICT || 'Friedrichshain-Kreuzberg' }}
+          MAX_TOTAL: ${{ vars.MAX_TOTAL || '800' }}
+          TEST: ${{ github.event.inputs.test || '0' }}
+        run: python3 inberlinwohnen_aviso.py
+
+      - name: Guardar lista de pisos ya avisados
+        if: always() && hashFiles('seen.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: seen.json
+          key: seen-${{ github.run_id }}
