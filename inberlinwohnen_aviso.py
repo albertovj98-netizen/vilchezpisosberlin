@@ -16,6 +16,21 @@ import urllib.request
 URL = "https://www.inberlinwohnen.de/wohnungsfinder"
 UA = os.environ.get("USER_AGENT") or "aviso-pisos-personal/1.0 (uso personal, 1 consulta cada ~10 min)"
 TOPIC = (os.environ.get("NTFY_TOPIC") or "").strip()
+
+# Códigos postales activos (puedes borrar o añadir los que quieras)
+DEFAULT_PLZ = (
+    "10243, 10245, 10247, 10249, "              # Friedrichshain
+    "10997, 10999, 10967, 10969, 10961, 10965, " # Kreuzberg
+    "10317, 10365, 10367, 10369, "              # Lichtenberg / Rummelsburg
+    "10178, 10179, "                            # Mitte este
+    "12045, 12047, 12043, 12049, 12053"         # Neukölln norte
+)
+POSTAL_CODES = {
+    p.strip()
+    for p in (os.environ.get("POSTAL_CODES") or DEFAULT_PLZ).split(",")
+    if p.strip()
+}
+
 DISTRICT = (os.environ.get("DISTRICT") or "Friedrichshain-Kreuzberg").strip()
 MAX_TOTAL = float(os.environ.get("MAX_TOTAL") or "800")
 SEEN_FILE = os.environ.get("SEEN_FILE") or "seen.json"
@@ -78,7 +93,11 @@ def parse(page):
 
 def matches(c):
     price = c["total"] if c["total"] == c["total"] else c["cold"]  # NaN-safe
-    if DISTRICT and DISTRICT not in c["address"]:
+    if POSTAL_CODES:
+        m = re.search(r"\b(\d{5})\b", c["address"])
+        if not m or m.group(1) not in POSTAL_CODES:
+            return False
+    elif DISTRICT and DISTRICT not in c["address"]:
         return False
     if not price < MAX_TOTAL:
         return False
@@ -140,7 +159,7 @@ def describe(c):
 
 
 def main():
-    zona = DISTRICT or "Berlín"
+    zona = f"{len(POSTAL_CODES)} códigos postales" if POSTAL_CODES else (DISTRICT or "Berlín")
     if TEST:
         push("[Prueba] Aviso de pisos", f"Funciona. Vigilo {zona} por menos de {MAX_TOTAL:.0f} EUR.")
         print("Aviso de prueba enviado.")
@@ -163,7 +182,7 @@ def main():
     fresh = [c for c in hits if c["key"] not in seen]
     save_seen(seen + [c["key"] for c in fresh])
     for c in fresh[:MAX_PUSH]:
-        push(f"Nuevo piso en {zona}", describe(c), c["href"])
+        push("Nuevo piso encontrado", describe(c), c["href"])
     if len(fresh) > MAX_PUSH:
         push("Más pisos nuevos", f"Hay {len(fresh) - MAX_PUSH} más. Mira inberlinwohnen.de", URL)
     print(f"{len(fresh)} nuevos.")
